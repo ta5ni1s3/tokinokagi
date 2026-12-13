@@ -206,13 +206,45 @@ const COURSES = [
       { name:'愛知芸術文化センター',           kind:'美術館', lat:35.17085, lon:136.91130 },
       { name:'オアシス21（水の宇宙船）',       kind:'広場',   lat:35.17112, lon:136.90967 },
     ],
-    goal:{ name:'中部電力 MIRAI TOWER（旧テレビ塔）', title:'時の塔', lat:35.17208, lon:136.90839 } },
+    goal:{ name:'中部電力 MIRAI TOWER（旧テレビ塔）', title:'時の塔', lat:35.17208, lon:136.90839 },
+    fragLabel:'時刻',
+    prologue:`栄の街から「時」が消えた。<br>街じゅうの時計が止まり、テレビ塔の時計も沈黙したまま——。<br><br>
+      時を止めたのは、からくり時計師〈<b>刻屋（ときや）</b>〉。<br>彼は街の5つの場所に暗号の碑文を残し、それぞれに<b>“時刻”</b>を封じた。<br><br>
+      5つの時刻を集め、<b>時の塔</b>（中部電力 MIRAI TOWER）の文字盤で読み解けば、止まった時は再び動き出す。<br>まずは南西、<b>白川公園</b>の銀色の球体を目指せ。`,
+    puzzles:[
+      { title:'第一の碑文 ― 星の時刻', frag:'6',
+        q:`科学館の大きな銀色の球体には、夜空が閉じこめられている。<br>
+           碑文には刻屋の言葉：<br><i>『わたしは美しい<b>輪</b>をまとった星。<br>太陽から数えて、わたしは何番目？<br>その数が、最初の時刻だ』</i>`,
+        answers:['6','六'], hint:'水・金・地・火・木・… 太陽に近い順に惑星を数えてみよう。' },
+      { title:'第二の碑文 ― 老舗の時刻', frag:'9',
+        q:`この百貨店のはじまりは江戸時代のはじめ、<b>1611年</b>。名古屋の呉服の店として生まれ、400年以上この街の時を見てきた。<br>
+           碑文には刻屋の言葉：<br><i>『創業の年の4つの数字を、すべて足せ』</i>`,
+        answers:['9','九'], hint:'1 ＋ 6 ＋ 1 ＋ 1 は？' },
+      { title:'第三の碑文 ― 大通りの時刻', frag:'2',
+        q:`足元に広がるのは、戦後の復興でつくられた幅およそ<b>100m</b>の大通り。<br>南へ歩けば、同じ幅をもつ<b>若宮大通</b>と十字に交わる。<br>
+           碑文には刻屋の言葉：<br><i>『この街を貫く“100m道路”は、いくつある？』</i>`,
+        answers:['2','二'], hint:'答えは問題文の中に書いてある。この通りと、もう一本。' },
+      { title:'第四の碑文 ― 調べの時刻', frag:'5',
+        q:`ここはコンサートホールと美術館が集まる、芸術の館。<br>
+           碑文には刻屋の言葉：<br><i>『ピアノの鍵盤、ドから次のドの手前までに、白い鍵は7つ。<br>では、黒い鍵はいくつ？』</i>`,
+        answers:['5','五'], hint:'ミとファの間、シとドの間には黒い鍵がない。' },
+      { title:'第五の碑文 ― 水の時刻', frag:'3', compass:true, faceGoal:true, secret:'H₂O の<br>原子の数', secretSize:26,
+        q:`ガラスの大屋根に水をたたえた<b>「水の宇宙船」</b>。<br>
+           碑文には刻屋の言葉：<br><i>『時の塔を見よ。塔の方角を向いたとき、最後の暗号が浮かび上がる』</i>`,
+        answers:['3','三'], hint:'端末をテレビ塔の方へ向けよう。水の分子は H が2つ、O が1つ。' },
+    ],
+    final:{ dial:{1:'ミ',2:'ノ',3:'ギ',4:'ラ',5:'カ',6:'ト',7:'イ',8:'ヘ',9:'キ',10:'ス',11:'ム',12:'ソ'},
+      q:`塔の文字盤には、数字の代わりにカタカナが刻まれていた。<br>集めた5つの時刻を、<b>手に入れた順に</b>文字盤で読め。`,
+      answers:['トキノカギ','ときのかぎ','時の鍵','時のカギ','時のかぎ'], hint:'最初の時刻は「6」。6時の位置にある文字は？' } },
   { id:'auto', name:'現在地のまわりで遊ぶ（自動配置）', radius:25,
     desc:'今いる場所の近くにある公園・寺社・史跡などを OpenStreetMap から探して、碑文を自動で配置します。最後は出発地点へ戻ります。',
     start:{lat:35.6812, lon:139.7671} },
 ];
 function course(){ return COURSES.find(c=>c.id===S.course) || COURSES[0]; }
 function unlockR(){ return course().radius; }
+function PZ(){ return course().puzzles || PUZZLES; }
+function FIN(){ return course().final || FINAL; }
+function fragLabel(){ return course().fragLabel || '欠片'; }
 function goalInfo(){ const c=course(); return c.goal || {name:'出発地点', title:'始まりの場所', ...S.origin}; }
 
 
@@ -333,7 +365,7 @@ function show(id){ $('title').classList.toggle('on', id==='title'); $('game').cl
 function toast(t){ const el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(()=>el.style.display='none',2500); }
 
 function renderFrags(){
-  $('frags').innerHTML = PUZZLES.map((p,i)=>`<div class="frag ${S.solved[i]?'':'empty'}">${S.solved[i]?p.frag:'・'}</div>`).join('');
+  $('frags').innerHTML = PZ().map((p,i)=>`<div class="frag ${S.solved[i]?'':'empty'}">${S.solved[i]?p.frag:'・'}</div>`).join('');
 }
 
 // ================= センサー =================
@@ -361,6 +393,7 @@ async function startCompass(){
   window.addEventListener('deviceorientation', onOrientation, true);
 }
 function startGPS(){
+  S.gpsStarted = true;
   if(!navigator.geolocation){ $('status').textContent='この端末は位置情報に対応していません'; return; }
   navigator.geolocation.watchPosition(p=>{
     S.gpsPos = {lat:p.coords.latitude, lon:p.coords.longitude}; S.acc = p.coords.accuracy;
@@ -403,18 +436,26 @@ async function begin(mode, courseId, resume){
   if(mode==='gps'){
     await startCompass(); startCamera(); startGPS();
   }else{
-    $('cam').style.display='none';
-    S.hasCompass = true;
+    await startCompass(); startCamera();
+    S.hasCompass = true;   // センサーがなくても ⟲⟳ で向きを変えられる
     setTest(true);
     S.pos = {...c.start};
     if(c.id==='auto' && !S.points.length){ S.origin={...c.start}; placePoints({...c.start}); }
     save();
     toast('地図をクリックすると移動できます（↑↓⟲⟳ や WASD でも歩けます）');
-    setTimeout(openMap, 300);
+    if(!c.prologue || resume) setTimeout(openMap, 300);
   }
+  if(c.prologue && !resume) showPrologue(c);
   requestAnimationFrame(loop);
 }
+function showPrologue(c){
+  $('card').innerHTML = `<h2>プロローグ</h2><div class="q" style="font-size:14px">${c.prologue}</div>
+    <div class="row"><button id="bGo">${S.test ? '地図をひらく' : '冒険に出る'}</button></div>`;
+  $('modal').classList.add('on');
+  $('bGo').onclick = ()=>{ closeModal(); if(S.test) openMap(); };
+}
 function setTest(on){
+  if(!on && !S.gpsStarted){ startGPS(); }
   S.test = on;
   $('pad').style.display = on ? 'grid' : 'none';
   if(!on && S.gpsPos) S.pos = {...S.gpsPos};
@@ -464,11 +505,11 @@ function loop(){
 function updateGoal(idx){
   let t;
   if(idx===-1) t='<b>クリア！</b><br>時は再び動き出した';
-  else if(idx===PUZZLES.length) t=`<b>${esc(goalInfo().title)}へ向かえ</b><br>📍 ${esc(goalInfo().name)}<br>欠片がすべて揃った`;
+  else if(idx===PUZZLES.length) t=`<b>${esc(goalInfo().title)}へ向かえ</b><br>📍 ${esc(goalInfo().name)}<br>${fragLabel()}がすべて揃った`;
   else {
     const pt = S.points[idx];
     const place = pt && pt.name ? `<br>📍 ${esc(pt.name)}<span style="opacity:.6">（${esc(pt.kind)}）</span>` : '';
-    t=`<b>${PUZZLES[idx].title}</b>を探せ${place}<br>欠片 ${S.solved.filter(Boolean).length} / ${PUZZLES.length}`;
+    t=`<b>${PZ()[idx].title}</b>を探せ${place}<br>${fragLabel()} ${S.solved.filter(Boolean).length} / ${PUZZLES.length}`;
   }
   if($('goalText').innerHTML!==t) $('goalText').innerHTML=t;
 }
@@ -520,15 +561,16 @@ function drawRadar(idx){
 // ================= 謎モーダル =================
 function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function norm(s){ return (s||'').normalize('NFKC').replace(/\s+/g,'').replace(/[°度]$/,'').toLowerCase(); }
-function check(p, v){ return p.answers.some(a=>norm(a).replace(/[°度]$/,'')===norm(v)); }
+function norm2(s){ return norm(s).replace(/(度|時|番目|本|つ|個)$/,''); }
+function check(p, v){ const x=norm2(v); return x!=='' && p.answers.some(a=>norm2(a)===x || norm(a)===norm(v)); }
 
 function openPuzzle(idx){
-  const p = idx===PUZZLES.length ? {...FINAL, title:goalInfo().title} : PUZZLES[idx];
+  const p = idx===PUZZLES.length ? {...FIN(), title:goalInfo().title} : PZ()[idx];
   S.openIdx = idx;
   let extra = '';
   if(p.compass) extra = `<div class="secret" id="secret">▓▒░</div>` +
     (S.test ? `<div class="row" style="justify-content:center;margin:-6px 0 10px"><button class="ghost" id="rotL">⟲ 左を向く</button><button class="ghost" id="rotR">右を向く ⟳</button></div>` : '');
-  if(idx===PUZZLES.length) extra = `<div class="bigfrag" style="font-size:36px;letter-spacing:.3em">${PUZZLES.map(q=>q.frag).join('')}</div>`;
+  if(idx===PUZZLES.length) extra = FIN().dial ? dialHTML(FIN().dial) : `<div class="bigfrag" style="font-size:36px;letter-spacing:.3em">${PZ().map(q=>q.frag).join('')}</div>`;
   const pt = idx===PUZZLES.length ? goalInfo() : S.points[idx];
   const placeLine = pt && pt.name ? `<div style="font-size:13px;opacity:.75;margin:-6px 0 10px">📍 ${esc(pt.name)} に刻まれていた</div>` : '';
   $('card').innerHTML = `<h2>${p.title}</h2>${placeLine}<div class="q">${p.q}</div>${extra}
@@ -548,10 +590,28 @@ function openPuzzle(idx){
 }
 function updateCompassPuzzle(){
   const el=$('secret'); if(!el) return;
-  const lit = Math.abs(angDiff(S.heading,0)) < 20;
+  const p = PZ()[S.openIdx]; if(!p || !p.compass) return;
+  const g = goalInfo();
+  const target = (p.faceGoal && S.pos && g.lat!=null) ? bearing(S.pos, g) : 0;
+  const lit = Math.abs(angDiff(S.heading, target)) < 20;
   el.classList.toggle('lit', lit);
-  const t = lit ? PUZZLES[4].secret : '▓▒░';
-  if(el.textContent!==t) el.textContent=t;
+  el.style.fontSize = lit && p.secretSize ? p.secretSize+'px' : '';
+  const t = lit ? p.secret : '▓▒░';
+  if(el.dataset.t!==t){ el.innerHTML=t; el.dataset.t=t; }
+}
+function dialHTML(dial){
+  const got = PZ().map(q=>q.frag).join(' → ');
+  let svg = '<svg viewBox="0 0 200 200" style="width:200px;display:block;margin:0 auto 8px">'
+    + '<circle cx="100" cy="100" r="94" fill="#0b0d1a" stroke="#f5c96b" stroke-width="3"/>'
+    + '<circle cx="100" cy="100" r="4" fill="#f5c96b"/>';
+  for(let h=1;h<=12;h++){
+    const a=h*30*D2R, x=100+Math.sin(a)*72, y=100-Math.cos(a)*72, x2=100+Math.sin(a)*88, y2=100-Math.cos(a)*88;
+    svg += `<text x="${x}" y="${y}" fill="#fff" font-size="20" font-weight="bold" text-anchor="middle" dominant-baseline="central">${dial[h]}</text>`
+         + `<line x1="${100+Math.sin(a)*84}" y1="${100-Math.cos(a)*84}" x2="${x2}" y2="${y2}" stroke="#f5c96b" stroke-width="2"/>`;
+  }
+  svg += '<line x1="100" y1="100" x2="100" y2="40" stroke="#6ff3ff" stroke-width="3" stroke-linecap="round"/>'
+       + '<line x1="100" y1="100" x2="135" y2="100" stroke="#6ff3ff" stroke-width="5" stroke-linecap="round"/></svg>';
+  return svg + `<div style="text-align:center;margin-bottom:12px">集めた時刻：<b style="color:var(--gold);font-size:20px">${got}</b><br><span style="font-size:12px;opacity:.7">（文字盤は12時が上）</span></div>`;
 }
 function closeModal(){ $('modal').classList.remove('on'); S.openIdx=null; }
 
@@ -561,16 +621,17 @@ function solved(idx){
     S.finished=true; save();
     $('card').innerHTML = `<h2>時が、動き出した</h2>
       <div class="bigfrag">時の鍵</div>
-      <div class="q">5つの欠片はひとつになり、街の時計が一斉に鐘を鳴らした。<br>あなたが歩いた道のりが、この街の新しい時間になる。<br><br><b style="color:var(--gold)">― クリアおめでとう！ ―</b></div>
+      <div class="q">${fragLabel()==='時刻' ? '文字盤の針が「トキノカギ」をなぞると、時の塔の時計がふたたび時を刻みはじめた。<br>止まっていた栄の街に、ざわめきと光が戻ってくる。' : '5つの欠片はひとつになり、街の時計が一斉に鐘を鳴らした。'}<br>あなたが歩いた道のりが、この街の新しい時間になる。<br><br><b style="color:var(--gold)">― クリアおめでとう！ ―</b></div>
       <div class="row"><button class="ghost" id="bNew">新しい碑文で遊ぶ</button><button id="bClose">閉じる</button></div>`;
     $('bClose').onclick = closeModal;
     $('bNew').onclick = ()=>{ localStorage.removeItem(SAVE_KEY); location.reload(); };
   }else{
     S.solved[idx]=true; save(); renderFrags();
     const next = currentTargetIdx();
-    $('card').innerHTML = `<h2>欠片を手に入れた</h2>
-      <div class="bigfrag">${PUZZLES[idx].frag}</div>
-      <div class="q" style="text-align:center">${next===PUZZLES.length ? `すべての欠片が揃った。<br>${esc(goalInfo().name)}へ向かえ。` : '次の碑文の気配が現れた。'}</div>
+    const isTime = fragLabel()==='時刻';
+    $('card').innerHTML = `<h2>${fragLabel()}を手に入れた</h2>
+      <div class="bigfrag">${PZ()[idx].frag}${isTime?'<span style="font-size:28px">時</span>':''}</div>
+      <div class="q" style="text-align:center">${next===PUZZLES.length ? `すべての${fragLabel()}が揃った。<br>${esc(goalInfo().name)}へ向かえ。` : '次の碑文の気配が現れた。'}</div>
       <div class="row"><button id="bClose">先へ進む</button></div>`;
     $('bClose').onclick = closeModal;
   }
@@ -592,7 +653,6 @@ $('btnMenu').onclick = ()=>{
   $('modal').classList.add('on');
   $('mClose').onclick = closeModal;
   $('mTest').onclick = ()=>{
-    if(S.test && S.mode!=='gps'){ toast('PCのテストモードではGPSは使えません'); return; }
     setTest(!S.test); closeModal(); if(S.test) openMap();
   };
   if(auto) $('mRelocate').onclick = ()=>{ if(!S.pos || S.loading) return; closeModal(); S.origin={...S.pos}; placePoints({...S.pos}); };
@@ -632,7 +692,7 @@ function drawMap(fit){
   const idx = currentTargetIdx(), bounds = [];
   S.points.forEach((p,i)=>{
     const col = S.solved[i] ? '#f5c96b' : (i===idx ? '#6ff3ff' : '#bbb');
-    L.marker([p.lat,p.lon], {icon:pinIcon(i+1, col)}).bindTooltip(`${PUZZLES[i].title}<br>${esc(p.name||'名もなき場所')}${S.solved[i]?'（解読済み）':''}`).addTo(mapLayer);
+    L.marker([p.lat,p.lon], {icon:pinIcon(i+1, col)}).bindTooltip(`${PZ()[i].title}<br>${esc(p.name||'名もなき場所')}${S.solved[i]?'（解読済み）':''}`).addTo(mapLayer);
     if(i===idx) L.circle([p.lat,p.lon], {radius:unlockR(), color:'#6ff3ff', weight:1, fillOpacity:.15}).addTo(mapLayer);
     bounds.push([p.lat,p.lon]);
   });
