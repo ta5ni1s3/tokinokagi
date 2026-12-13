@@ -4,7 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>時の鍵 ― 街を歩くAR謎解き</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
+  /* 地図 */
+  #mapWrap { position:fixed; inset:0; z-index:50; display:none; flex-direction:column; background:#0b0d1a; }
+  #mapWrap.on { display:flex; }
+  #mapBar { padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; background:#12152a; }
+  #mapBar button { margin:0; padding:6px 14px; font-size:13px; }
+  #map { flex:1; }
+  #mapHint { padding:6px 12px; font-size:12px; background:#1b1f3d; color:var(--gold); display:none; }
+  .pin { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:bold;
+    border:2px solid #fff; color:#000; box-shadow:0 0 6px rgba(0,0,0,.6); }
+  .me { width:18px; height:18px; border-radius:50%; background:#2b8cff; border:3px solid #fff; box-shadow:0 0 0 6px rgba(43,140,255,.3); }
+  select { font:inherit; font-size:15px; padding:8px 12px; border-radius:10px; background:#0b0d1a; color:#fff; border:1px solid var(--gold); margin-bottom:8px; max-width:320px; width:100%; }
+  #courseDesc { font-size:12px; opacity:.75; max-width:340px; margin-bottom:14px; line-height:1.6; }
   :root { --gold:#f5c96b; --cyan:#6ff3ff; --bg:#0b0d1a; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:#eef; font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; }
@@ -90,14 +104,16 @@
     この街のどこかに、止まった時間を動かす「時の鍵」が眠っている。<br>
     鍵は5つの欠片に砕かれ、あなたの周囲に散らばった。<br>
     カメラ越しにだけ見える<b style="color:var(--gold)">碑文</b>を探し、謎を解いて欠片を集めよ。<br>
-    最後に、すべてが始まった場所へ戻るのだ。
+    最後に、鍵穴の待つ場所へ向かうのだ。
   </div>
+  <select id="courseSel"></select>
+  <div id="courseDesc"></div>
   <button id="btnStart">冒険をはじめる（GPS＋カメラ）</button>
-  <button id="btnDemo" class="ghost">デモモード（PCで試す）</button>
+  <button id="btnDemo" class="ghost">テストモード（地図をクリックして移動）</button>
   <button id="btnResume" class="ghost" style="display:none">続きから</button>
   <div class="note">
     ※ 位置情報・カメラ・方位センサーを使います。HTTPS で配信されたページをスマホで開いてください。<br>
-    ※ 碑文は OpenStreetMap の地図データをもとに、近くの公園・寺社・史跡などの実在スポット（おおむね半径450m以内）に配置されます。歩きながら周囲に十分注意し、私有地や危険な場所には立ち入らないでください。
+    ※ 歩きながら周囲に十分注意し、私有地や危険な場所には立ち入らないでください。
   </div>
 </div>
 
@@ -139,10 +155,17 @@
         <span></span><button data-k="f">↑</button><span></span>
         <button data-k="l">⟲</button><button data-k="b">↓</button><button data-k="r">⟳</button>
       </div>
+      <button class="ghost" id="btnMap">地図</button>
       <button class="ghost" id="btnMenu">メニュー</button>
     </div>
   </div>
   <div id="toast"></div>
+</div>
+
+<div id="mapWrap">
+  <div id="mapBar"><span id="mapTitle">地図</span><span><button class="ghost" id="mapMe">現在地</button> <button id="mapClose">閉じる</button></span></div>
+  <div id="mapHint">テストモード：地図をタップ（クリック）すると、その場所に移動したことになります</div>
+  <div id="map"></div>
 </div>
 
 <div id="modal"><div class="card" id="card"></div></div>
@@ -170,7 +193,29 @@ const FINAL = { title:'始まりの場所',
   q:'集めた5つの欠片を、正しい順に並べよ。<br>それは「止まった時を開くもの」。',
   answers:['トキノカギ','ときのかぎ','時の鍵','時のカギ','時のかぎ'], hint:'このゲームのタイトルを思い出して。' };
 
-const UNLOCK_R = 25;   // 碑文が調べられる距離(m)
+// ================= コース =================
+// spots は PUZZLES と同じ順番・同じ数。lat/lon は OpenStreetMap で確認した座標
+const COURSES = [
+  { id:'sakae', name:'名古屋・栄コース（約2.5km）', radius:40,
+    desc:'白川公園から栄の街を北へ。5つの碑文を巡り、最後は中部電力 MIRAI TOWER（旧テレビ塔）へ。',
+    start:{lat:35.16996, lon:136.90882},   // テストモードの開始地点（栄駅）
+    spots:[
+      { name:'白川公園（名古屋市科学館そば）', kind:'公園',   lat:35.16448, lon:136.89999 },
+      { name:'松坂屋名古屋店（矢場町）',       kind:'百貨店', lat:35.16503, lon:136.90765 },
+      { name:'久屋大通公園（南エリア）',       kind:'公園',   lat:35.16737, lon:136.90883 },
+      { name:'愛知芸術文化センター',           kind:'美術館', lat:35.17085, lon:136.91130 },
+      { name:'オアシス21（水の宇宙船）',       kind:'広場',   lat:35.17112, lon:136.90967 },
+    ],
+    goal:{ name:'中部電力 MIRAI TOWER（旧テレビ塔）', title:'時の塔', lat:35.17208, lon:136.90839 } },
+  { id:'auto', name:'現在地のまわりで遊ぶ（自動配置）', radius:25,
+    desc:'今いる場所の近くにある公園・寺社・史跡などを OpenStreetMap から探して、碑文を自動で配置します。最後は出発地点へ戻ります。',
+    start:{lat:35.6812, lon:139.7671} },
+];
+function course(){ return COURSES.find(c=>c.id===S.course) || COURSES[0]; }
+function unlockR(){ return course().radius; }
+function goalInfo(){ const c=course(); return c.goal || {name:'出発地点', title:'始まりの場所', ...S.origin}; }
+
+
 const FOV = 60;        // カメラ横画角の想定(度)
 const SAVE_KEY = 'tokinokagi_v1';
 
@@ -271,7 +316,7 @@ async function placePoints(origin){
 }
 
 // ================= 保存 =================
-function save(){ localStorage.setItem(SAVE_KEY, JSON.stringify({mode:S.mode, origin:S.origin, points:S.points, solved:S.solved, finished:S.finished})); }
+function save(){ localStorage.setItem(SAVE_KEY, JSON.stringify({mode:S.mode, course:S.course, origin:S.origin, points:S.points, solved:S.solved, finished:S.finished})); }
 function load(){ try{ return JSON.parse(localStorage.getItem(SAVE_KEY)); }catch(e){ return null; } }
 
 // ================= 目標 =================
@@ -280,7 +325,7 @@ function currentTargetIdx(){ // 0..4 = 碑文, 5 = 最終地点, -1 = クリア
   for(let i=0;i<PUZZLES.length;i++) if(!S.solved[i]) return i;
   return PUZZLES.length;
 }
-function targetPos(idx){ return idx===PUZZLES.length ? S.origin : S.points[idx]; }
+function targetPos(idx){ return idx===PUZZLES.length ? goalInfo() : S.points[idx]; }
 
 // ================= 画面 =================
 const $ = id => document.getElementById(id);
@@ -318,8 +363,9 @@ async function startCompass(){
 function startGPS(){
   if(!navigator.geolocation){ $('status').textContent='この端末は位置情報に対応していません'; return; }
   navigator.geolocation.watchPosition(p=>{
-    S.pos = {lat:p.coords.latitude, lon:p.coords.longitude}; S.acc = p.coords.accuracy;
-    if(!S.origin && !S.loading){ S.solved=[]; S.origin = {...S.pos}; placePoints({...S.pos}); }
+    S.gpsPos = {lat:p.coords.latitude, lon:p.coords.longitude}; S.acc = p.coords.accuracy;
+    if(!S.test) S.pos = {...S.gpsPos};
+    if(S.course==='auto' && !S.origin && !S.loading){ S.solved=[]; S.origin = {...S.pos}; placePoints({...S.pos}); }
   }, err=>{
     $('status').textContent = '位置情報エラー: '+err.message;
   }, {enableHighAccuracy:true, maximumAge:2000, timeout:20000});
@@ -340,33 +386,54 @@ document.querySelectorAll('#pad button').forEach(b=>{
   ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>clearInterval(t)));
 });
 window.addEventListener('keydown',e=>{
-  if(S.mode!=='demo' || $('modal').classList.contains('on')) return;
+  if(!S.test || $('modal').classList.contains('on') || $('mapWrap').classList.contains('on')) return;
   const m={ArrowUp:'f',w:'f',ArrowDown:'b',s:'b',ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r'}[e.key];
   if(m){ e.preventDefault(); demoMove(m); }
 });
 
 // ================= 開始 =================
-async function begin(mode, resume){
-  S.mode = mode;
+async function begin(mode, courseId, resume){
+  S.mode = mode; S.course = courseId;
   const sv = resume ? load() : null;
-  if(sv && sv.mode===mode){ Object.assign(S, {origin:sv.origin, points:sv.points, solved:sv.solved||[], finished:!!sv.finished}); }
+  if(sv && sv.course===courseId){ Object.assign(S, {origin:sv.origin, points:sv.points||[], solved:sv.solved||[], finished:!!sv.finished}); }
   else { S.origin=null; S.points=[]; S.solved=[]; S.finished=false; }
+  const c = course();
+  if(c.spots){ S.points = c.spots.map(p=>({...p})); }
   show('game'); renderFrags();
   if(mode==='gps'){
     await startCompass(); startCamera(); startGPS();
   }else{
-    $('cam').style.display='none'; $('pad').style.display='grid';
-    if(!S.origin){ S.origin={lat:35.6812, lon:139.7671}; placePoints({...S.origin}); }
-    S.pos = {...S.origin}; S.hasCompass = true;
-    toast('↑↓で移動、⟲⟳で向きを変える（キーボード: WASD / 矢印）');
+    $('cam').style.display='none';
+    S.hasCompass = true;
+    setTest(true);
+    S.pos = {...c.start};
+    if(c.id==='auto' && !S.points.length){ S.origin={...c.start}; placePoints({...c.start}); }
+    save();
+    toast('地図をクリックすると移動できます（↑↓⟲⟳ や WASD でも歩けます）');
+    setTimeout(openMap, 300);
   }
   requestAnimationFrame(loop);
 }
-$('btnStart').onclick = ()=>begin('gps', !!load() && load().mode==='gps' && confirmResume());
-$('btnDemo').onclick  = ()=>begin('demo', false);
-$('btnResume').onclick= ()=>{ const s=load(); begin(s.mode, true); };
-function confirmResume(){ return confirm('前回の続きから遊びますか？\n（キャンセルで新しく碑文を配置）'); }
-(function(){ const s=load(); if(s && s.origin && !s.finished) $('btnResume').style.display=''; })();
+function setTest(on){
+  S.test = on;
+  $('pad').style.display = on ? 'grid' : 'none';
+  if(!on && S.gpsPos) S.pos = {...S.gpsPos};
+  if(on && !S.pos) S.pos = {...(S.points[0] || course().start)};
+}
+// コース選択
+$('courseSel').innerHTML = COURSES.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+const showDesc = ()=>{ const c=COURSES.find(c=>c.id===$('courseSel').value); $('courseDesc').textContent=c.desc; };
+$('courseSel').onchange = showDesc; showDesc();
+function startFromTitle(mode){
+  const id = $('courseSel').value, s = load();
+  const resume = !!(s && s.course===id && !s.finished && (s.solved||[]).some(Boolean)) && confirm('このコースの続きから遊びますか？\n（キャンセルで最初から）');
+  begin(mode, id, resume);
+}
+$('btnStart').onclick = ()=>startFromTitle('gps');
+$('btnDemo').onclick  = ()=>startFromTitle('demo');
+$('btnResume').onclick= ()=>{ const s=load(); begin(s.mode||'gps', s.course||'auto', true); };
+(function(){ const s=load(); if(s && s.course && !s.finished && (s.solved||[]).some(Boolean)){
+  $('btnResume').style.display=''; $('btnResume').textContent='続きから（'+((COURSES.find(c=>c.id===s.course)||{}).name||'')+'）'; } })();
 
 // ================= メインループ =================
 const radar = $('radar'), rc = radar.getContext('2d');
@@ -379,7 +446,7 @@ function loop(){
     const tp = targetPos(idx), d = dist(S.pos,tp), br = bearing(S.pos,tp), rel = angDiff(br, S.heading);
     $('arrow').style.transform = `rotate(${S.hasCompass?rel:br}deg)`;
     $('dist').textContent = d<1000 ? Math.round(d)+' m' : (d/1000).toFixed(2)+' km';
-    $('distSub').textContent = S.hasCompass ? (d<=UNLOCK_R ? '碑文の気配がすぐそこに…' : '光の矢印の方向へ') : '方位: 北が上（コンパス未検出）';
+    $('distSub').textContent = S.hasCompass ? (d<=unlockR() ? '碑文の気配がすぐそこに…' : '光の矢印の方向へ') : '方位: 北が上（コンパス未検出）';
     updateMarker(idx, d, rel);
   }else{
     $('marker').style.display='none'; $('edgeL').style.display=$('edgeR').style.display='none';
@@ -387,7 +454,7 @@ function loop(){
     else if(S.loading || !S.points.length){ $('dist').textContent='…'; $('distSub').textContent='地図から碑文を探索中'; }
   }
   drawRadar(idx);
-  $('status').innerHTML = (S.mode==='demo' ? 'デモモード' :
+  $('status').innerHTML = (S.test ? '<span style="color:var(--gold)">テストモード（地図で移動）</span>' :
     (S.acc ? `GPS精度 ±${Math.round(S.acc)}m` : 'GPS待機中') + (S.hasCompass?' / 方位OK':' / 方位センサーなし'))
     + '<br>地図データ © OpenStreetMap contributors';
   if(S.openIdx!==null) updateCompassPuzzle();
@@ -397,7 +464,7 @@ function loop(){
 function updateGoal(idx){
   let t;
   if(idx===-1) t='<b>クリア！</b><br>時は再び動き出した';
-  else if(idx===PUZZLES.length) t='<b>始まりの場所へ戻れ</b><br>欠片がすべて揃った';
+  else if(idx===PUZZLES.length) t=`<b>${esc(goalInfo().title)}へ向かえ</b><br>📍 ${esc(goalInfo().name)}<br>欠片がすべて揃った`;
   else {
     const pt = S.points[idx];
     const place = pt && pt.name ? `<br>📍 ${esc(pt.name)}<span style="opacity:.6">（${esc(pt.kind)}）</span>` : '';
@@ -407,7 +474,7 @@ function updateGoal(idx){
 }
 
 function updateMarker(idx, d, rel){
-  const m=$('marker'), near = d<=UNLOCK_R;
+  const m=$('marker'), near = d<=unlockR();
   const inView = Math.abs(rel) < FOV/2 || !S.hasCompass;
   if(inView){
     const x = S.hasCompass ? 50 + rel/(FOV/2)*50 : 50;
@@ -425,7 +492,7 @@ function updateMarker(idx, d, rel){
 }
 $('marker').onclick = ()=>{
   const idx=currentTargetIdx(); if(idx<0||!S.pos||!targetPos(idx)) return;
-  if(dist(S.pos,targetPos(idx))>UNLOCK_R){ toast('もっと近づかないと碑文が読めない'); return; }
+  if(dist(S.pos,targetPos(idx))>unlockR()){ toast('もっと近づかないと碑文が読めない'); return; }
   openPuzzle(idx);
 };
 
@@ -445,7 +512,7 @@ function drawRadar(idx){
   rc.fillStyle='#f66'; rc.font='bold 22px sans-serif'; rc.textAlign='center'; rc.textBaseline='middle';
   rc.fillText('N', c - Math.sin(h)*(c-18), c - Math.cos(h)*(c-18));
   S.points.forEach((p,i)=>{ if(i!==idx) plot(p, S.solved[i]?'rgba(245,201,107,.35)':'rgba(255,255,255,.35)', 6); });
-  if(idx===PUZZLES.length || idx===-1) plot(S.origin,'#6ff3ff',9);
+  const g=goalInfo(); if((idx===PUZZLES.length || idx===-1) && g.lat!=null) plot(g,'#6ff3ff',9);
   if(idx>=0 && idx<PUZZLES.length && S.points[idx]) plot(S.points[idx],'#f5c96b',10);
   rc.fillStyle='#fff'; rc.beginPath(); rc.moveTo(c,c-12); rc.lineTo(c+8,c+8); rc.lineTo(c-8,c+8); rc.fill();
 }
@@ -456,13 +523,13 @@ function norm(s){ return (s||'').normalize('NFKC').replace(/\s+/g,'').replace(/[
 function check(p, v){ return p.answers.some(a=>norm(a).replace(/[°度]$/,'')===norm(v)); }
 
 function openPuzzle(idx){
-  const p = idx===PUZZLES.length ? FINAL : PUZZLES[idx];
+  const p = idx===PUZZLES.length ? {...FINAL, title:goalInfo().title} : PUZZLES[idx];
   S.openIdx = idx;
   let extra = '';
   if(p.compass) extra = `<div class="secret" id="secret">▓▒░</div>` +
-    (S.mode==='demo' ? `<div class="row" style="justify-content:center;margin:-6px 0 10px"><button class="ghost" id="rotL">⟲ 左を向く</button><button class="ghost" id="rotR">右を向く ⟳</button></div>` : '');
+    (S.test ? `<div class="row" style="justify-content:center;margin:-6px 0 10px"><button class="ghost" id="rotL">⟲ 左を向く</button><button class="ghost" id="rotR">右を向く ⟳</button></div>` : '');
   if(idx===PUZZLES.length) extra = `<div class="bigfrag" style="font-size:36px;letter-spacing:.3em">${PUZZLES.map(q=>q.frag).join('')}</div>`;
-  const pt = S.points[idx];
+  const pt = idx===PUZZLES.length ? goalInfo() : S.points[idx];
   const placeLine = pt && pt.name ? `<div style="font-size:13px;opacity:.75;margin:-6px 0 10px">📍 ${esc(pt.name)} に刻まれていた</div>` : '';
   $('card').innerHTML = `<h2>${p.title}</h2>${placeLine}<div class="q">${p.q}</div>${extra}
     <input id="ans" placeholder="答えを入力" autocomplete="off">
@@ -503,7 +570,7 @@ function solved(idx){
     const next = currentTargetIdx();
     $('card').innerHTML = `<h2>欠片を手に入れた</h2>
       <div class="bigfrag">${PUZZLES[idx].frag}</div>
-      <div class="q" style="text-align:center">${next===PUZZLES.length ? 'すべての欠片が揃った。<br>始まりの場所へ戻れ。' : '次の碑文の気配が現れた。'}</div>
+      <div class="q" style="text-align:center">${next===PUZZLES.length ? `すべての欠片が揃った。<br>${esc(goalInfo().name)}へ向かえ。` : '次の碑文の気配が現れた。'}</div>
       <div class="row"><button id="bClose">先へ進む</button></div>`;
     $('bClose').onclick = closeModal;
   }
@@ -512,17 +579,78 @@ function solved(idx){
 // ================= メニュー =================
 $('btnMenu').onclick = ()=>{
   S.openIdx=null;
+  const auto = S.course==='auto';
   $('card').innerHTML = `<h2>メニュー</h2>
-    <div class="q" style="font-size:14px">碑文が川・建物の中・立入禁止の場所などに出てしまった場合は、「碑文を再配置」で現在地の周りに置き直せます（集めた欠片は保持されます）。</div>
+    <div class="q" style="font-size:14px">コース：${esc(course().name)}<br>
+      ${auto ? '碑文が川・建物の中・立入禁止の場所などに出てしまった場合は、「碑文を再配置」で現在地の周りに置き直せます（集めた欠片は保持されます）。' : ''}
+      テストモードにすると、GPS の代わりに地図をタップした場所にいることになります。</div>
     <div class="row" style="justify-content:center">
-      <button class="ghost" id="mRelocate">碑文を再配置</button>
+      <button class="ghost" id="mTest">${S.test ? 'テストモードを終了（GPSに戻す）' : 'テストモード（地図で移動）'}</button>
+      ${auto ? '<button class="ghost" id="mRelocate">碑文を再配置</button>' : ''}
       <button class="ghost" id="mReset">最初からやり直す</button>
       <button id="mClose">閉じる</button></div>`;
   $('modal').classList.add('on');
   $('mClose').onclick = closeModal;
-  $('mRelocate').onclick = ()=>{ if(!S.pos || S.loading) return; closeModal(); placePoints({...S.pos}); };
+  $('mTest').onclick = ()=>{
+    if(S.test && S.mode!=='gps'){ toast('PCのテストモードではGPSは使えません'); return; }
+    setTest(!S.test); closeModal(); if(S.test) openMap();
+  };
+  if(auto) $('mRelocate').onclick = ()=>{ if(!S.pos || S.loading) return; closeModal(); S.origin={...S.pos}; placePoints({...S.pos}); };
   $('mReset').onclick = ()=>{ if(confirm('進行状況を消して最初からやり直しますか？')){ localStorage.removeItem(SAVE_KEY); location.reload(); } };
 };
+
+// ================= 地図（Leaflet + OpenStreetMap） =================
+let map = null, mapLayer = null;
+function openMap(){
+  if(typeof L==='undefined'){ toast('地図を読み込めませんでした（通信状況を確認してください）'); return; }
+  $('mapWrap').classList.add('on');
+  $('mapHint').style.display = S.test ? 'block' : 'none';
+  $('mapTitle').textContent = course().name;
+  if(!map){
+    map = L.map('map', {zoomControl:true});
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+    mapLayer = L.layerGroup().addTo(map);
+    map.on('click', e=>{
+      if(!S.test) return;
+      S.pos = {lat:e.latlng.lat, lon:e.latlng.lng};
+      const idx = currentTargetIdx(), tp = idx>=0 ? targetPos(idx) : null;
+      if(tp && tp.lat!=null && dist(S.pos,tp) <= unlockR()){
+        // 碑文の範囲内に入ったら、向きを碑文の方へ合わせてAR画面に戻る
+        S.rawHeading = (bearing(S.pos,tp)+360)%360;
+        closeMap(); toast('碑文の近くに着いた！光る碑文をタップしよう');
+      } else drawMap(false);
+    });
+  }
+  setTimeout(()=>{ map.invalidateSize(); drawMap(true); }, 50);
+}
+function closeMap(){ $('mapWrap').classList.remove('on'); }
+function pinIcon(label, color){ return L.divIcon({className:'', html:`<div class="pin" style="background:${color}">${label}</div>`, iconSize:[26,26], iconAnchor:[13,13]}); }
+function drawMap(fit){
+  if(!map) return;
+  mapLayer.clearLayers();
+  const idx = currentTargetIdx(), bounds = [];
+  S.points.forEach((p,i)=>{
+    const col = S.solved[i] ? '#f5c96b' : (i===idx ? '#6ff3ff' : '#bbb');
+    L.marker([p.lat,p.lon], {icon:pinIcon(i+1, col)}).bindTooltip(`${PUZZLES[i].title}<br>${esc(p.name||'名もなき場所')}${S.solved[i]?'（解読済み）':''}`).addTo(mapLayer);
+    if(i===idx) L.circle([p.lat,p.lon], {radius:unlockR(), color:'#6ff3ff', weight:1, fillOpacity:.15}).addTo(mapLayer);
+    bounds.push([p.lat,p.lon]);
+  });
+  const g = goalInfo();
+  if(g.lat!=null){
+    L.marker([g.lat,g.lon], {icon:pinIcon('★', idx===PUZZLES.length ? '#6ff3ff' : '#f5c96b')}).bindTooltip(`${esc(g.title)}<br>${esc(g.name)}`).addTo(mapLayer);
+    if(idx===PUZZLES.length) L.circle([g.lat,g.lon], {radius:unlockR(), color:'#6ff3ff', weight:1, fillOpacity:.15}).addTo(mapLayer);
+    bounds.push([g.lat,g.lon]);
+  }
+  if(S.pos){ L.marker([S.pos.lat,S.pos.lon], {icon:L.divIcon({className:'', html:'<div class="me"></div>', iconSize:[18,18], iconAnchor:[9,9]})}).addTo(mapLayer); }
+  if(fit){
+    if(bounds.length) map.fitBounds(bounds, {padding:[30,30]});
+    else if(S.pos) map.setView([S.pos.lat,S.pos.lon], 16);
+  }
+}
+$('btnMap').onclick = openMap;
+$('mapClose').onclick = closeMap;
+$('mapMe').onclick = ()=>{ if(map && S.pos) map.setView([S.pos.lat,S.pos.lon], 17); };
 </script>
 </body>
 </html>
